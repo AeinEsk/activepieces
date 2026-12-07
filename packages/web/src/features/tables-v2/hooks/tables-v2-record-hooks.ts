@@ -420,6 +420,13 @@ function applyCellChanges({
   };
 }
 
+export const tablesV2RecordPages = {
+  applyCellChanges,
+  withRecordsAtEnd,
+  filterOutRecords,
+  moveEditedRecords,
+};
+
 const RECORDS_PAGE_SIZE = 200;
 const EMPTY_RECORD_PAGES: RecordPages = {
   pages: [{ data: [], next: null, previous: null }],
