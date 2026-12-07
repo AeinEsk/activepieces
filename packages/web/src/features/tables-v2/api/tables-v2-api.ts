@@ -1,23 +1,53 @@
 import { SeekPage } from '@activepieces/core-utils';
 import {
   CreateTableV2FieldRequest,
+  CreateTableV2Request,
   DeleteTableV2RecordsRequest,
   DeleteTableV2RecordsResponse,
   InsertTableV2RecordsRequest,
   InsertTableV2RecordsResponse,
   ListTableV2RecordsRequest,
+  ListTablesV2Request,
   TableV2,
   TableV2FieldResponse,
   TableV2Record,
   UpdateTableV2FieldRequest,
   UpdateTableV2RecordsRequest,
   UpdateTableV2RecordsResponse,
+  UpdateTableV2Request,
 } from '@activepieces/shared';
 
 import { api } from '@/lib/api';
 import { authenticationSession } from '@/lib/authentication-session';
 
 export const tablesV2Api = {
+  list(request: ListTablesV2Request): Promise<SeekPage<TableV2>> {
+    return api.get<SeekPage<TableV2>>('/v1/tables-v2', request);
+  },
+
+  create(request: CreateTableV2Request): Promise<TableV2> {
+    return api.post<TableV2>('/v1/tables-v2', request, projectQuery());
+  },
+
+  update({
+    tableExternalId,
+    request,
+  }: TableRef & { request: UpdateTableV2Request }): Promise<TableV2> {
+    return api.post<TableV2>(
+      `/v1/tables-v2/${tableExternalId}`,
+      request,
+      projectQuery(),
+    );
+  },
+
+  delete({ tableExternalId }: TableRef): Promise<void> {
+    const projectId = authenticationSession.getProjectId();
+    return api.delete<void>(
+      `/v1/tables-v2/${tableExternalId}`,
+      projectId ? { projectId } : undefined,
+    );
+  },
+
   get({ tableExternalId }: TableRef): Promise<TableV2> {
     return api.get<TableV2>(`/v1/tables-v2/${tableExternalId}`, projectQuery());
   },

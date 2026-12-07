@@ -1,11 +1,19 @@
 import { ErrorCode, Permission } from '@activepieces/core-utils';
-import { TableV2FieldResponse } from '@activepieces/shared';
-import { useQuery } from '@tanstack/react-query';
+import {
+  FieldType,
+  TableV2FieldResponse,
+  tryCatch,
+  UncategorizedFolderId,
+} from '@activepieces/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { functionalUpdate, SortingState, Updater } from '@tanstack/react-table';
-import { useSearchParams } from 'react-router-dom';
+import { t } from 'i18next';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
+import { internalErrorToast } from '@/components/ui/sonner';
 import { useAuthorization } from '@/hooks/authorization-hooks';
 import { api } from '@/lib/api';
+import { authenticationSession } from '@/lib/authentication-session';
 
 import { tablesV2Api } from '../api/tables-v2-api';
 import { TableV2ViewFilter, TableV2ViewFilters } from '../lib/table-v2-filters';
@@ -24,6 +32,52 @@ export const tablesV2Hooks = {
       refetchOnMount: 'always',
       retry: retryUnlessTableNotFound,
     }),
+
+  useCreateTable: () => {
+    const queryClient = useQueryClient();
+    const navigate = useNavigate();
+    return useMutation({
+      mutationFn: async ({
+        name,
+        folderId,
+      }: {
+        name: string;
+        folderId?: string;
+      }) => {
+        const table = await tablesV2Api.create({
+          name,
+          folderId: folderId === UncategorizedFolderId ? null : folderId,
+        });
+        const { error } = await tryCatch(() =>
+          tablesV2Api.createField({
+            tableExternalId: table.externalId,
+            request: {
+              name: t('Name'),
+              type: FieldType.TEXT,
+              description: null,
+            },
+          }),
+        );
+        if (error) {
+          internalErrorToast();
+        }
+        return table;
+      },
+      onSuccess: async (table) => {
+        await Promise.all(
+          AUTOMATIONS_QUERY_KEYS.map((queryKey) =>
+            queryClient.invalidateQueries({ queryKey: [queryKey] }),
+          ),
+        );
+        navigate(
+          authenticationSession.appendProjectRoutePrefix(
+            `/tables-v2/${table.externalId}`,
+          ),
+        );
+      },
+      onError: () => internalErrorToast(),
+    });
+  },
 
   useFields: ({
     tableExternalId,
@@ -80,3 +134,8 @@ function retryUnlessTableNotFound(failureCount: number, error: Error) {
 }
 
 const MAX_QUERY_RETRIES = 3;
+const AUTOMATIONS_QUERY_KEYS = [
+  'root-tables-v2',
+  'folders',
+  'all-folder-contents',
+];
