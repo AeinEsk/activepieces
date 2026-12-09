@@ -50,8 +50,17 @@ jobs:
         working-directory: ${{ env.PIECE_DIR }}
         run: npx vitest run
 
+      - name: Build
+        run: npx turbo run build --filter=@activepieces/piece-automatum --force
+
+      # Same bundler that upstream's release uses (tools/scripts/pieces/prepare-pieces-for-publish.ts).
       - name: Bundle
-        run: npx turbo run bundle --filter=@activepieces/piece-automatum --force
+        run: |
+          cat > prep-automatum.ts <<'TS'
+          import { preparePieceDistForPublish } from './packages/cli/src/lib/utils/prepare-piece-utils'
+          preparePieceDistForPublish(process.env.PIECE_DIR as string).catch((error) => { console.error(error); process.exit(1) })
+          TS
+          npx ts-node -r tsconfig-paths/register -P packages/server/engine/tsconfig.lib.json prep-automatum.ts
 
       - name: Prepare the npm package
         id: prep
@@ -89,9 +98,9 @@ jobs:
         working-directory: ${{ env.PIECE_DIR }}/dist
         run: npm pack --dry-run
 
+      # npm trusted publishing (OIDC): npm trusts this workflow file in AeinEsk/activepieces.
+      # No token or secret is stored anywhere.
       - name: Publish
         if: steps.check.outputs.skip != 'true' && inputs.dry_run != true
         working-directory: ${{ env.PIECE_DIR }}/dist
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --provenance --access public
