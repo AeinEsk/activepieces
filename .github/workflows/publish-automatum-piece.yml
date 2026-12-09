@@ -1,0 +1,97 @@
+# Publishes the Automatum piece to npm as @automatum/piece-automatum.
+# Runs when feat/automatum-piece is merged into this branch (or by hand).
+# It publishes only a version that is not on npm yet, so a merge without a
+# version bump is a no-op.
+name: Publish Automatum piece
+
+on:
+  push:
+    branches: [release/automatum-piece]
+    paths:
+      - packages/pieces/community/automatum/**
+      - .github/workflows/publish-automatum-piece.yml
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and pack only; do not publish
+        type: boolean
+        default: false
+
+concurrency:
+  group: publish-automatum-piece
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # npm provenance
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      PIECE_DIR: packages/pieces/community/automatum
+      NPM_NAME: '@automatum/piece-automatum'
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install
+        run: bun install
+
+      - name: Test
+        working-directory: ${{ env.PIECE_DIR }}
+        run: npx vitest run
+
+      - name: Bundle
+        run: npx turbo run bundle --filter=@activepieces/piece-automatum --force
+
+      - name: Prepare the npm package
+        id: prep
+        run: |
+          node - <<'JS'
+          const fs = require('fs');
+          const path = `${process.env.PIECE_DIR}/dist/package.json`;
+          const pkg = JSON.parse(fs.readFileSync(path, 'utf8'));
+          pkg.name = process.env.NPM_NAME;
+          pkg.description = 'Manage marketplace subscriptions, private offers, customers, and usage in Automatum.';
+          pkg.homepage = 'https://www.automatum.io/?utm_source=activepieces&utm_medium=listing';
+          pkg.license = 'MIT';
+          pkg.repository = { type: 'git', url: 'git+https://github.com/AeinEsk/activepieces.git', directory: process.env.PIECE_DIR };
+          pkg.publishConfig = { access: 'public', registry: 'https://registry.npmjs.org/' };
+          delete pkg.scripts; delete pkg.devDependencies; delete pkg.types;
+          fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + '\n');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${pkg.version}\n`);
+          JS
+          cp "$PIECE_DIR/README.md" "$PIECE_DIR/dist/" 2>/dev/null || true
+          cp LICENSE "$PIECE_DIR/dist/" 2>/dev/null || true
+          if grep -q 'require("@activepieces' "$PIECE_DIR/dist/src/index.js"; then
+            echo "::error::The bundle still requires @activepieces packages; it is not self-contained." && exit 1
+          fi
+
+      - name: Skip a version that is already on npm
+        id: check
+        run: |
+          if npm view "$NPM_NAME@${{ steps.prep.outputs.version }}" version >/dev/null 2>&1; then
+            echo "Version ${{ steps.prep.outputs.version }} is already on npm; nothing to publish."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Pack (dry run)
+        if: steps.check.outputs.skip != 'true'
+        working-directory: ${{ env.PIECE_DIR }}/dist
+        run: npm pack --dry-run
+
+      - name: Publish
+        if: steps.check.outputs.skip != 'true' && inputs.dry_run != true
+        working-directory: ${{ env.PIECE_DIR }}/dist
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance --access public
